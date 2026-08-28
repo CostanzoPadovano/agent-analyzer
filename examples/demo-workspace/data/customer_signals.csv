@@ -1,0 +1,13 @@
+sample_id,cohort,signal_x,signal_y,quality,status
+S01,North,1.2,2.8,0.96,active
+S02,North,1.5,3.1,0.91,active
+S03,North,1.8,2.5,0.88,review
+S04,North,2.1,3.4,0.94,active
+S05,East,4.8,1.2,0.83,review
+S06,East,5.2,1.5,0.89,active
+S07,East,5.6,1.1,0.92,active
+S08,East,4.5,1.8,0.86,review
+S09,West,3.0,5.1,0.98,active
+S10,West,3.4,5.5,0.97,active
+S11,West,2.7,4.7,0.90,review
+S12,West,3.8,5.0,0.95,active

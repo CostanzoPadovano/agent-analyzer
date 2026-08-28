@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.pi-analysis/
+*.log
+*.tgz
+.env
+.env.*
+!.env.example
+coverage/
