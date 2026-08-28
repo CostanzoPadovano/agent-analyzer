@@ -102,6 +102,20 @@ export function App() {
     history.replaceState({}, "", url);
   }
 
+  function openSession(sessionId: string) {
+    clearSelection();
+    setLeftOpen(false);
+    if (window.matchMedia("(max-width: 900px)").matches) setRightOpen(false);
+    send({ type: "open_session", sessionId });
+  }
+
+  function startNewAnalysis() {
+    clearSelection();
+    setLeftOpen(false);
+    if (window.matchMedia("(max-width: 900px)").matches) setRightOpen(false);
+    send({ type: "new_session" });
+  }
+
   if (!data) return <LoadingSurface />;
 
   return (
@@ -138,8 +152,8 @@ export function App() {
         <aside className={`left-sidebar ${leftOpen ? "mobile-open" : ""}`}>
           <div className="mobile-drawer-head"><span><FolderTree size={16} /> Workspace</span><button onClick={() => setLeftOpen(false)}><X size={17} /></button></div>
           <FileTree files={data.files} activePath={selectedFile?.path} onSelect={selectFile} />
-          <SessionList sessions={data.sessions} activeId={data.agent.sessionId} onOpen={(sessionId) => { send({ type: "open_session", sessionId }); setLeftOpen(false); }} onNew={() => send({ type: "new_session" })} />
-          <button className="new-analysis" onClick={() => send({ type: "new_session" })}><Plus size={14} />Nuova analisi</button>
+          <SessionList sessions={data.sessions} activeId={data.agent.sessionId} onOpen={openSession} onNew={startNewAnalysis} />
+          <button className="new-analysis" onClick={startNewAnalysis}><Plus size={14} />Nuova analisi</button>
         </aside>
 
         {(leftOpen || rightOpen) && <button className="mobile-backdrop" onClick={() => { setLeftOpen(false); setRightOpen(false); }} aria-label="Chiudi pannelli" />}

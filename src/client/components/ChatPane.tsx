@@ -1,5 +1,5 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { Bot, Braces, Check, ChevronDown, CircleStop, FileChartColumn, Play, Send, Sparkles, TerminalSquare, User } from "lucide-react";
+import { Bot, Braces, Check, ChevronDown, CircleAlert, CircleStop, FileChartColumn, Play, Send, Sparkles, TerminalSquare, User } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { AnalysisArtifact, AnalysisRunDetails, RuntimeEnvironment } from "../../shared/contracts";
@@ -20,6 +20,70 @@ function findRunArtifacts(message: PiMessage, allArtifacts: AnalysisArtifact[]):
   return runId ? allArtifacts.filter((artifact) => artifact.runId === runId) : [];
 }
 
+function isAbortedMessage(message: PiMessage): boolean {
+  return message.stopReason === "aborted" || /\b(?:request was aborted|aborted|interrott[oa]|annullat[oa])\b/i.test(message.errorMessage ?? "");
+}
+
+function summarizeToolOutput(output: string, failed: boolean): string {
+  const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  const exception = lines.find((line) => /^[A-Za-z_.]+(?:Error|Exception):\s+/.test(line));
+  const summary = exception ?? lines.find((line) => !/^(?:stderr:|stdout:|Traceback|File \"|your \d+x\d+ screen size)/i.test(line));
+  if (!summary) return failed ? "Esecuzione non riuscita. Apri i dettagli tecnici per la diagnosi." : "Esecuzione completata senza output testuale.";
+  return summary.length > 190 ? `${summary.slice(0, 187)}…` : summary;
+}
+
+function CollapsibleUserMessage({ text }: { text: string }) {
+  const [expanded, setExpanded] = useState(false);
+  const isLong = text.length > 480;
+  return (
+    <div className="message user-message">
+      <div className="avatar user"><User size={14} /></div>
+      <div className="message-body">
+        <div className={`user-prompt-text ${isLong && !expanded ? "is-collapsed" : ""}`}>
+          <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>
+        </div>
+        {isLong && <button className="message-expand" onClick={() => setExpanded((value) => !value)}>{expanded ? "Riduci richiesta" : "Mostra richiesta completa"}<ChevronDown size={13} /></button>}
+      </div>
+    </div>
+  );
+}
+
+function latestActivity(messages: PiMessage[]): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]!;
+    if (message.role === "toolResult" || message.role === "tool") return "Ultima attività: risultato dell’analisi";
+    if (Array.isArray(message.content)) {
+      const call = [...message.content].reverse().find((item) => item.type === "toolCall" || item.type === "tool_call");
+      if (call) return `Ultima attività: ${call.name === "run_analysis" || call.toolName === "run_analysis" ? "analisi richiesta" : call.name ?? call.toolName ?? "strumento"}`;
+    }
+    if (message.role === "assistant" && extractText(message.content)) return "Ultima attività: composizione della risposta";
+  }
+  return "Preparazione della risposta";
+}
+
+function WorkingStatus({ isStreaming, messages }: { isStreaming: boolean; messages: PiMessage[] }) {
+  const startedAt = useRef(Date.now());
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+
+  useEffect(() => {
+    if (!isStreaming) return;
+    startedAt.current = Date.now();
+    setElapsedSeconds(0);
+    const timer = window.setInterval(() => setElapsedSeconds(Math.floor((Date.now() - startedAt.current) / 1000)), 1000);
+    return () => window.clearInterval(timer);
+  }, [isStreaming]);
+
+  if (!isStreaming) return null;
+  const elapsed = elapsedSeconds < 60 ? `${elapsedSeconds} s` : `${Math.floor(elapsedSeconds / 60)}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
+  return (
+    <div className="agent-working" role="status">
+      <i />
+      <span><strong>Pi sta lavorando nel progetto</strong><small>{latestActivity(messages)}</small></span>
+      <time aria-label={`Tempo trascorso ${elapsed}`}>{elapsed}</time>
+    </div>
+  );
+}
+
 function CodeBlock({ code, language = "python" }: { code: string; language?: string }) {
   return (
     <details className="code-disclosure">
@@ -35,22 +99,24 @@ function ToolCall({ item }: { item: PiContent }) {
   return (
     <div className="tool-call">
       <div className="tool-call-head"><TerminalSquare size={14} /><strong>{name === "run_analysis" ? "Analisi richiesta" : name}</strong><span>tool</span></div>
-      {typeof args.code === "string" ? <CodeBlock code={args.code} language={args.language} /> : <pre>{JSON.stringify(args, null, 2)}</pre>}
+      {typeof args.code === "string" ? <CodeBlock code={args.code} language={args.language} /> : <CodeBlock code={JSON.stringify(args, null, 2)} language="json" />}
     </div>
   );
 }
 
 function MessageView({ message, artifacts, onArtifact }: { message: PiMessage; artifacts: AnalysisArtifact[]; onArtifact(artifact: AnalysisArtifact): void }) {
   if (message.role === "user") {
-    return <div className="message user-message"><div className="avatar user"><User size={14} /></div><div className="message-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{extractText(message.content, ["text", "input_text"])}</ReactMarkdown></div></div>;
+    return <CollapsibleUserMessage text={extractText(message.content, ["text", "input_text"])} />;
   }
   if (message.role === "toolResult" || message.role === "tool") {
     const runArtifacts = findRunArtifacts(message, artifacts);
     const details = message.details;
+    const failed = Boolean(message.isError || details?.status === "failed");
+    const output = extractText(message.content);
     return (
-      <div className={`run-result ${message.isError || details?.status === "failed" ? "has-error" : ""}`}>
+      <div className={`run-result ${failed ? "has-error" : ""}`}>
         <div className="run-result-head">
-          <span className="run-status"><Check size={13} /> {details?.title || message.toolName || "Esecuzione completata"}</span>
+          <span className="run-status">{failed ? <CircleAlert size={13} /> : <Check size={13} />} {details?.title || message.toolName || "Esecuzione completata"}</span>
           <span>{details ? `${(details.durationMs / 1000).toFixed(1)} s · ${details.environment}` : "risultato tool"}</span>
         </div>
         {details?.code && <CodeBlock code={details.code} language={details.language} />}
@@ -62,7 +128,13 @@ function MessageView({ message, artifacts, onArtifact }: { message: PiMessage; a
             <ArtifactViewer artifact={runArtifacts[0]!} compact />
           </div>
         )}
-        {runArtifacts.length === 0 && <pre className="tool-output">{extractText(message.content)}</pre>}
+        {runArtifacts.length === 0 && output && <>
+          <p className="tool-output-summary">{summarizeToolOutput(output, failed)}</p>
+          <details className="tool-output-disclosure">
+            <summary><TerminalSquare size={13} /><span>Dettagli tecnici</span><ChevronDown size={13} /></summary>
+            <pre className="tool-output">{output}</pre>
+          </details>
+        </>}
       </div>
     );
   }
@@ -71,13 +143,14 @@ function MessageView({ message, artifacts, onArtifact }: { message: PiMessage; a
   const text = extractText(message.content);
   const thinking = extractText(message.content, ["thinking", "reasoning"]);
   const calls = content.filter((item) => item.type === "toolCall" || item.type === "tool_call");
+  const aborted = isAbortedMessage(message);
   return (
     <div className="message assistant-message">
       <div className="avatar assistant"><Bot size={15} /></div>
       <div className="message-body">
         {thinking && <details className="thinking"><summary><Sparkles size={13} /> Ragionamento</summary><p>{thinking}</p></details>}
         {text && <ReactMarkdown remarkPlugins={[remarkGfm]}>{text}</ReactMarkdown>}
-        {message.errorMessage && <div className="provider-error"><strong>Il modello non ha risposto</strong><span>{message.errorMessage}</span></div>}
+        {message.errorMessage && <div className={`provider-error ${aborted ? "provider-aborted" : ""}`}><strong>{aborted ? "Esecuzione interrotta" : "Il modello non ha risposto"}</strong><span>{aborted ? "La richiesta è stata fermata manualmente. Puoi modificarla e riprovare." : message.errorMessage}</span></div>}
         {calls.map((item, index) => <ToolCall key={index} item={item} />)}
       </div>
     </div>
@@ -165,7 +238,7 @@ export function ChatPane({
         ) : visibleMessages.map((message, index) => (
           <MessageView key={`${message.role}-${index}`} message={message} artifacts={artifacts} onArtifact={onArtifact} />
         ))}
-        {isStreaming && <div className="agent-working"><i /><span>Pi sta lavorando nel progetto</span></div>}
+        <WorkingStatus isStreaming={isStreaming} messages={visibleMessages} />
       </div>
       <form className="composer" onSubmit={submit}>
         <textarea

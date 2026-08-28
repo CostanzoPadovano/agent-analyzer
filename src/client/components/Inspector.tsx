@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Braces, Clock3, Database, FileChartColumn, Image, Info, Layers3, TerminalSquare, X } from "lucide-react";
+import { Braces, ChevronDown, CircleAlert, Clock3, Database, FileChartColumn, Image, Info, Layers3, TerminalSquare, X } from "lucide-react";
 import type { AnalysisArtifact, AnalysisRunDetails, WorkspaceFile } from "../../shared/contracts";
 import { ArtifactToolbar, ArtifactViewer } from "./ArtifactViewer";
 import { FilePreview } from "./FilePreview";
@@ -47,7 +47,7 @@ export function Inspector({ artifact, artifacts, file, onSelectArtifact, onClose
       <div className="inspector-top">
         <div className="inspector-tabs" role="tablist">
           <button className={tab === "view" ? "is-active" : ""} onClick={() => setTab("view")}><Image size={14} />Vista</button>
-          <button className={tab === "data" ? "is-active" : ""} onClick={() => setTab("data")} disabled={!artifact}><Database size={14} />Dati</button>
+          <button className={tab === "data" ? "is-active" : ""} onClick={() => setTab("data")} disabled={!artifact}><Database size={14} />Dettagli</button>
           <button className={tab === "provenance" ? "is-active" : ""} onClick={() => setTab("provenance")} disabled={!artifact}><Info size={14} />Provenienza</button>
         </div>
         <button className="icon-button compact inspector-close" onClick={onClose} aria-label="Chiudi inspector"><X size={16} /></button>
@@ -85,12 +85,14 @@ export function Inspector({ artifact, artifacts, file, onSelectArtifact, onClose
                 {!run && !runError && <p className="viewer-status">Caricamento provenienza…</p>}
                 {run && <>
                   <div className="provenance-strip"><span><TerminalSquare size={13} />{run.environment}</span><span><Clock3 size={13} />{(run.durationMs / 1000).toFixed(1)} s</span></div>
-                  <h3><Braces size={14} /> Codice eseguito</h3>
-                  <pre>{run.code}</pre>
+                  <details className="provenance-disclosure">
+                    <summary><Braces size={14} /><span>Codice eseguito</span><ChevronDown size={14} /></summary>
+                    <pre>{run.code}</pre>
+                  </details>
                   <h3><TerminalSquare size={14} /> Comando</h3>
                   <code className="command-line">{run.command}</code>
-                  {run.stdout && <><h3>stdout</h3><pre>{run.stdout}</pre></>}
-                  {run.stderr && <><h3>stderr</h3><pre className="stderr">{run.stderr}</pre></>}
+                  {run.stdout && <details className="provenance-disclosure"><summary><TerminalSquare size={14} /><span>stdout</span><ChevronDown size={14} /></summary><pre>{run.stdout}</pre></details>}
+                  {run.stderr && <details className="provenance-disclosure has-error"><summary><CircleAlert size={14} /><span>stderr</span><ChevronDown size={14} /></summary><pre className="stderr">{run.stderr}</pre></details>}
                 </>}
               </div>
             )}
